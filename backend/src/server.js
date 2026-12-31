@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
+const mongoose = require('mongoose');
 
 const { connectDB } = require('./config/db');
 const { configureCloudinary } = require('./config/cloudinary');
@@ -18,10 +19,26 @@ const userRoutes = require('./routes/users');
 
 const app = express();
 
+// Configure Cloudinary once on module load
+configureCloudinary();
+
+// Support comma-separated CORS_ORIGIN values (e.g. "http://localhost:5173,https://your-frontend.vercel.app")
+const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((o) => o.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      const clean = origin.replace(/\/$/, '');
+      if (allowedOrigins.includes('*') || allowedOrigins.includes(clean)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
     credentials: true,
   })
 );
@@ -37,13 +54,38 @@ app.use(
   })
 );
 
-// Health check
+// Cached MongoDB connection helper for serverless environments (Vercel)
+let dbConnectPromise = null;
+async function ensureDbConnected() {
+  if (mongoose.connection.readyState === 1) return;
+  if (!dbConnectPromise) {
+    dbConnectPromise = connectDB().catch((err) => {
+      dbConnectPromise = null;
+      throw err;
+    });
+  }
+  await dbConnectPromise;
+}
+
+// Health check (does not require DB)
 app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'zero-login-accreditation-agent',
+    dbReadyState: mongoose.connection.readyState,
     timestamp: new Date().toISOString(),
   });
+});
+
+// Ensure MongoDB is connected before handling webhook or API requests (critical for Vercel serverless)
+app.use(['/webhook', '/api'], async (_req, res, next) => {
+  try {
+    await ensureDbConnected();
+    next();
+  } catch (err) {
+    console.error('[DB] Serverless connection error:', err.message);
+    res.status(503).json({ error: 'Database connection unavailable.' });
+  }
 });
 
 // Meta WhatsApp Cloud API Webhook (GET verification + POST incoming messages)
@@ -66,8 +108,7 @@ app.use((err, _req, res, _next) => {
 
 async function bootstrap() {
   try {
-    configureCloudinary();
-    await connectDB();
+    await ensureDbConnected();
     startReminderScheduler();
 
     const port = parseInt(process.env.PORT || '5000', 10);

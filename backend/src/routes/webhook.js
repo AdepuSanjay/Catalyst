@@ -19,11 +19,31 @@ router.get('/', (req, res) => {
   return res.sendStatus(403);
 });
 
+async function processWebhookPayload(body) {
+  const entries = body?.entry || [];
+  for (const entry of entries) {
+    const changes = entry.changes || [];
+    for (const change of changes) {
+      const value = change.value || {};
+      const messages = value.messages || [];
+      const contacts = value.contacts || [];
+      const contactMap = new Map(
+        contacts.map((c) => [c.wa_id, c.profile?.name || ''])
+      );
+
+      for (const msg of messages) {
+        const profileName = contactMap.get(msg.from) || '';
+        await handleIncomingMessage(msg, profileName);
+      }
+    }
+  }
+}
+
 /**
  * POST /webhook — Receive incoming WhatsApp messages & files.
- * Section 8: Verify X-Hub-Signature-256, reply 200 quickly, process asynchronously.
+ * On Vercel serverless, await processing before responding so the function isn't frozen mid-flight.
  */
-router.post('/', (req, res) => {
+router.post('/', async (req, res) => {
   const signature = req.headers['x-hub-signature-256'];
   const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body || {}));
 
@@ -32,32 +52,21 @@ router.post('/', (req, res) => {
     return res.sendStatus(403);
   }
 
-  // Reply 200 immediately so Meta does not retry due to timeout
-  res.sendStatus(200);
-
-  // Process webhook payload asynchronously
-  setImmediate(async () => {
+  if (process.env.VERCEL) {
     try {
-      const entries = req.body?.entry || [];
-      for (const entry of entries) {
-        const changes = entry.changes || [];
-        for (const change of changes) {
-          const value = change.value || {};
-          const messages = value.messages || [];
-          const contacts = value.contacts || [];
-          const contactMap = new Map(
-            contacts.map((c) => [c.wa_id, c.profile?.name || ''])
-          );
-
-          for (const msg of messages) {
-            const profileName = contactMap.get(msg.from) || '';
-            await handleIncomingMessage(msg, profileName);
-          }
-        }
-      }
+      await processWebhookPayload(req.body);
     } catch (err) {
-      console.error('[Webhook] Async processing error:', err);
+      console.error('[Webhook] Serverless processing error:', err);
     }
+    return res.sendStatus(200);
+  }
+
+  // On persistent servers, reply 200 immediately and process asynchronously
+  res.sendStatus(200);
+  setImmediate(() => {
+    processWebhookPayload(req.body).catch((err) =>
+      console.error('[Webhook] Async processing error:', err)
+    );
   });
 });
 
