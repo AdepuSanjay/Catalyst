@@ -44,13 +44,18 @@ export default function ActivityDetailDrawer({ activityId, onClose, onUpdated })
     }
     setSubmitting(true);
     try {
-      await api.patch(`/activities/${activityId}/review`, {
+      const res = await api.patch(`/activities/${activityId}/review`, {
         action,
         comment: comment.trim(),
       });
+      const notified = Boolean(res.data?.whatsappNotified);
       toast.success(
         action === 'APPROVE'
-          ? 'Activity marked as Verified'
+          ? notified
+            ? 'Verified & faculty notified on WhatsApp'
+            : 'Activity marked as Verified'
+          : notified
+          ? 'Returned for correction & faculty notified on WhatsApp'
           : 'Activity returned to faculty for correction'
       );
       setComment('');

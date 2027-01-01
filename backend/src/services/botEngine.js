@@ -53,6 +53,88 @@ function extractIncomingInput(msg) {
   return { kind: 'unsupported', rawType: msg.type };
 }
 
+async function sendFacultyStatusReport(to, faculty, { onlyPending = false } = {}) {
+  const query = { submittedBy: faculty._id };
+  if (onlyPending) {
+    query.status = {
+      $in: [
+        ACTIVITY_STATUSES.DRAFT,
+        ACTIVITY_STATUSES.MISSING_DOCUMENTS,
+        ACTIVITY_STATUSES.RETURNED,
+      ],
+    };
+  }
+
+  const activities = await Activity.find(query)
+    .populate('activityTypeId')
+    .sort({ updatedAt: -1 })
+    .limit(6)
+    .lean();
+
+  if (activities.length === 0) {
+    await wa.sendReplyButtons(
+      to,
+      onlyPending
+        ? 'You have no pending or returned activities right now. Great job!'
+        : 'You have not submitted any activities yet. Tap *New Activity* to start your first submission.',
+      [{ id: 'MENU_NEW', title: 'New Activity' }]
+    );
+    return;
+  }
+
+  const actIds = activities.map((a) => a._id);
+  const evidenceList = await Evidence.find({ activityId: { $in: actIds } }).lean();
+  const evMap = new Map();
+  for (const ev of evidenceList) {
+    const k = String(ev.activityId);
+    if (!evMap.has(k)) evMap.set(k, []);
+    evMap.get(k).push(ev);
+  }
+
+  let hasActionable = false;
+  const lines = [
+    onlyPending
+      ? `*Pending / Action Needed (${activities.length})*`
+      : `*Your Recent Submissions (${activities.length})*`,
+  ];
+
+  for (let i = 0; i < activities.length; i += 1) {
+    const act = activities[i];
+    const evs = evMap.get(String(act._id)) || [];
+    const check = evaluateActivityCompleteness(act, act.activityTypeId, evs);
+
+    const needsAction = [
+      ACTIVITY_STATUSES.DRAFT,
+      ACTIVITY_STATUSES.MISSING_DOCUMENTS,
+      ACTIVITY_STATUSES.RETURNED,
+    ].includes(act.status);
+    if (needsAction) hasActionable = true;
+
+    lines.push(
+      `\n${i + 1}. *${act.title || act.type}* (${act.date || 'No date'})`
+    );
+    lines.push(`   Status: ${act.status} • Files: ${evs.length}`);
+    if (check.missingDocs.length > 0) {
+      lines.push(`   Missing: ${check.missingDocs.join(', ')}`);
+    }
+    if (act.status === ACTIVITY_STATUSES.RETURNED && act.latestReviewComment) {
+      lines.push(`   Remark: ${act.latestReviewComment}`);
+    }
+  }
+
+  const buttons = hasActionable
+    ? [
+        { id: 'MENU_PENDING', title: 'Upload Missing Docs' },
+        { id: 'MENU_NEW', title: 'New Activity' },
+      ]
+    : [
+        { id: 'MENU_NEW', title: 'New Activity' },
+        { id: 'MENU_HELP', title: 'Help' },
+      ];
+
+  await wa.sendReplyButtons(to, lines.join('\n').slice(0, 1000), buttons);
+}
+
 async function sendMainMenu(to, faculty) {
   await wa.sendReplyButtons(
     to,
@@ -275,6 +357,71 @@ async function handleIncomingMessage(msg, contactProfileName = '') {
     return;
   }
 
+  // Global quick commands: Status / Pending / History (works from any state)
+  if (
+    (input.kind === 'text' &&
+      ['status', 'my status', 'history', 'check', 'pending', 'missing'].includes(
+        input.text.toLowerCase()
+      )) ||
+    (input.kind === 'interactive' && input.id === 'CMD_STATUS')
+  ) {
+    const onlyPending =
+      input.kind === 'text' &&
+      ['pending', 'missing'].includes(input.text.toLowerCase());
+    session.state = BOT_STATES.MENU;
+    session.pendingMedia = {};
+    session.pendingNaDocType = null;
+    await session.save();
+    await sendFacultyStatusReport(from, faculty, { onlyPending });
+    return;
+  }
+
+  // Global one-tap Re-upload button from coordinator Review notifications
+  if (input.kind === 'interactive' && input.id.startsWith('REUPLOAD_')) {
+    const actId = input.id.replace('REUPLOAD_', '');
+    const activity = await Activity.findOne({
+      _id: actId,
+      submittedBy: faculty._id,
+    });
+    if (!activity) {
+      await wa.sendText(
+        from,
+        'Could not find that activity. Send "Status" to view your submissions.'
+      );
+      session.state = BOT_STATES.MENU;
+      await session.save();
+      return;
+    }
+
+    const activityType = await ActivityType.findById(activity.activityTypeId);
+    const evidenceList = await Evidence.find({ activityId: activity._id });
+    const check = evaluateActivityCompleteness(activity, activityType, evidenceList);
+
+    session.draftActivityId = activity._id;
+    session.state = BOT_STATES.UPLOAD;
+    session.pendingMedia = {};
+    session.pendingNaDocType = null;
+    await session.save();
+
+    const details = [
+      `Re-uploading files for *${activity.title || activity.type}* (${activity.status}).`,
+      activity.latestReviewComment
+        ? `Coordinator remark: ${activity.latestReviewComment}`
+        : null,
+      check.missingDocs.length > 0
+        ? `Missing: ${check.missingDocs.join(', ')}`
+        : null,
+      `\nSend your updated photo or PDF now, or tap *Done Uploading* when finished.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    await wa.sendReplyButtons(from, details, [
+      { id: 'UPLOAD_DONE', title: 'Done Uploading' },
+    ]);
+    return;
+  }
+
   // Route by current conversation state
   switch (session.state) {
     case BOT_STATES.IDLE:
@@ -329,7 +476,7 @@ async function handleIncomingMessage(msg, contactProfileName = '') {
         if (input.id === 'MENU_HELP') {
           await wa.sendText(
             from,
-            'Zero-Login Accreditation Bot:\n1. Send "Hi" to open the menu.\n2. Tap "New Activity" to log a workshop, industrial visit, publication, placement, or MoU.\n3. Upload photos/PDFs and tap each document type.\n4. Tap "My Pending List" later to add missing files.\nSend "Menu" anytime to restart.'
+            'Zero-Login Accreditation Bot:\n1. Send "Hi" to open the menu.\n2. Tap "New Activity" to log a workshop, industrial visit, publication, placement, or MoU.\n3. Upload photos/PDFs and tap each document type.\n4. Send "Status" or "Pending" anytime to check review status, remarks, and missing documents.\nSend "Menu" anytime to restart.'
           );
           return;
         }

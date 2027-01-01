@@ -318,22 +318,47 @@ router.patch(
         time: new Date(),
       });
 
-      // Notify faculty on WhatsApp if live credentials are configured (best-effort)
+      // Instant WhatsApp notification on Approve or Return for Correction (awaited for Vercel serverless)
+      let whatsappNotified = false;
       if (
         activity.submittedBy?.whatsappNumber &&
         process.env.WHATSAPP_ACCESS_TOKEN &&
         process.env.WHATSAPP_PHONE_NUMBER_ID
       ) {
-        const msgText =
-          action === 'APPROVE'
-            ? `Approved! Your activity "${activity.title}" has been marked *Verified* by ${req.user.name}.`
-            : `Action needed on "${activity.title}": Returned by ${req.user.name}.\nComment: ${comment}\nSend "Hi" → "My Pending List" to update.`;
-        wa.sendText(activity.submittedBy.whatsappNumber, msgText).catch((e) =>
-          console.warn('[Review] WhatsApp notify skipped:', e.message)
-        );
+        const to = activity.submittedBy.whatsappNumber;
+        const cleanComment = String(comment).trim();
+        try {
+          if (action === 'APPROVE') {
+            const approveMsg = [
+              `*Activity Approved (Verified)*`,
+              `Title: ${activity.title || activity.type}`,
+              `Reviewed by: ${req.user.name}`,
+              cleanComment ? `Remark: ${cleanComment}` : null,
+              `\nSend "Status" anytime to check your submissions.`,
+            ]
+              .filter(Boolean)
+              .join('\n');
+            await wa.sendText(to, approveMsg);
+          } else {
+            const returnMsg = [
+              `*Action Required: Returned for Correction*`,
+              `Title: ${activity.title || activity.type}`,
+              `Reviewed by: ${req.user.name}`,
+              `Remark: ${cleanComment}`,
+              `\nTap *Re-upload File* below to send the corrected document right away.`,
+            ].join('\n');
+            await wa.sendReplyButtons(to, returnMsg, [
+              { id: `REUPLOAD_${activity._id}`, title: 'Re-upload File' },
+              { id: 'CMD_STATUS', title: 'My Status' },
+            ]);
+          }
+          whatsappNotified = true;
+        } catch (notifyErr) {
+          console.warn('[Review] WhatsApp notify failed:', notifyErr.message);
+        }
       }
 
-      return res.json({ activity, review });
+      return res.json({ activity, review, whatsappNotified });
     } catch (err) {
       console.error('[Activities] Review error:', err);
       return res.status(500).json({ error: 'Failed to submit review.' });
