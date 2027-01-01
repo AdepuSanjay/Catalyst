@@ -6,7 +6,7 @@ const morgan = require('morgan');
 const mongoose = require('mongoose');
 
 const { connectDB } = require('./config/db');
-const { configureCloudinary } = require('./config/cloudinary');
+const { configureCloudinary, runCloudinaryDiagnostics } = require('./config/cloudinary');
 const { startReminderScheduler } = require('./jobs/reminderJob');
 
 const webhookRoutes = require('./routes/webhook');
@@ -77,6 +77,18 @@ app.get('/health', (_req, res) => {
   });
 });
 
+// Temporary Cloudinary diagnostic endpoint (logs exact raw error in Vercel Logs & returns JSON)
+app.get('/debug/cloudinary-test', async (_req, res) => {
+  try {
+    const report = await runCloudinaryDiagnostics();
+    const ok = Boolean(report.sdkAuthenticated?.ok || report.sdkUpload?.ok);
+    res.status(ok ? 200 : 500).json(report);
+  } catch (err) {
+    console.error('[CloudinaryTest] Fatal error:', err);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // Ensure MongoDB is connected before handling webhook or API requests (critical for Vercel serverless)
 app.use(['/webhook', '/api'], async (_req, res, next) => {
   try {
@@ -121,7 +133,8 @@ async function bootstrap() {
   }
 }
 
-if (require.main === module) {
+// Only bind a TCP port when running locally/dedicated server (not on Vercel serverless)
+if (require.main === module && !process.env.VERCEL) {
   bootstrap();
 }
 
