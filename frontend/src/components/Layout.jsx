@@ -9,6 +9,7 @@ import {
   Users,
   ListChecks,
   FileSpreadsheet,
+  BookOpen,
   LogOut,
   Menu,
   X,
@@ -25,6 +26,7 @@ const NAV_ITEMS = [
   { to: '/faculty', label: 'Faculty', icon: Users },
   { to: '/checklists', label: 'Checklists', icon: ListChecks },
   { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
+  { to: '/how-to-use', label: 'How to Use', icon: BookOpen },
 ];
 
 export default function Layout() {

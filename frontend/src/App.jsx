@@ -12,6 +12,7 @@ import DepartmentStatusPage from './pages/DepartmentStatusPage';
 import FacultyPage from './pages/FacultyPage';
 import ChecklistsPage from './pages/ChecklistsPage';
 import ReportsPage from './pages/ReportsPage';
+import HowToUsePage from './pages/HowToUsePage';
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -48,6 +49,7 @@ export default function App() {
             <Route path="faculty" element={<FacultyPage />} />
             <Route path="checklists" element={<ChecklistsPage />} />
             <Route path="reports" element={<ReportsPage />} />
+            <Route path="how-to-use" element={<HowToUsePage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
