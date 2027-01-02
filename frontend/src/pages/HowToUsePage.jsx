@@ -14,6 +14,7 @@ import {
   MessageSquare,
   ShieldCheck,
   CheckCircle2,
+  Award,
 } from 'lucide-react';
 
 const WORKFLOW_STEPS = [
@@ -35,8 +36,50 @@ const WORKFLOW_STEPS = [
     step: '03',
     title: 'Close Gaps & Export Audit Dossiers',
     description:
-      'The Principal and IQAC monitor zero-evidence NAAC/NBA criteria in the Readiness Heatmap and export audit-ready Excel or PDF reports in one click.',
+      'The Principal and IQAC monitor missing evidence in Department Status and export audit-ready Excel or PDF reports in one click.',
     icon: CheckCircle2,
+  },
+];
+
+const FRAMEWORK_GUIDE = [
+  {
+    badge: 'NAAC',
+    badgeClass: 'bg-slate-900 text-white',
+    scope: 'Whole College',
+    meaning:
+      'Measures overall college quality across all departments and common units.',
+    examples: [
+      'NAAC 1.3 → Industrial Visits & Field Trips',
+      'NAAC 3.2 → Technical Workshops & Seminars',
+      'NAAC 3.3 → Research Publications',
+      'NAAC 3.5 → MoUs & Collaborations',
+      'NAAC 5.1 / 5.2 → Skill Programs & Placements',
+    ],
+  },
+  {
+    badge: 'NBA',
+    badgeClass: 'bg-brand-50 text-brand-700 border border-brand-200',
+    scope: 'Per Department (CSE, CSD, ECE...)',
+    meaning:
+      'Measures each individual engineering programme separately for technical quality.',
+    examples: [
+      'NBA C2.2 → Beyond-Syllabus Workshops',
+      'NBA C2.2.4 → Industrial Exposure / Visits',
+      'NBA C2.2.5 → Industry Linkages & MoUs',
+      'NBA C4.5 → Student Placements & Higher Studies',
+      'NBA C5.8 → Faculty Research & Publications',
+    ],
+  },
+  {
+    badge: 'NIRF',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+    scope: 'National Ranking',
+    meaning:
+      'Annual national ranking metrics automatically tagged from the same activities—no extra work for faculty.',
+    examples: [
+      'Automatically collects Placements, Publications, Workshops, and Outreach counts',
+      'Exportable anytime from the Reports page',
+    ],
   },
 ];
 
@@ -90,10 +133,10 @@ const PAGE_GUIDES = [
     title: 'Department Status',
     icon: Building2,
     who: 'Principal, IQAC, HOD',
-    summary: 'Live Criterion Gap & Department Readiness Heatmap across NAAC and programme-specific NBA criteria.',
+    summary: 'Simple readiness matrix showing which topics and departments still need verified evidence.',
     actions: [
-      'Switch between ALL, NAAC, and NBA frameworks or Academic Years',
-      'Toggle "Zero-Evidence Gaps Only" to spotlight red criteria with 0 verified proof',
+      'Switch cleanly between NAAC (college-wide) and NBA (branch-wise) tabs',
+      'Tap "Only Gaps" to focus only on items with zero approved proof',
     ],
   },
   {
@@ -168,7 +211,7 @@ export default function HowToUsePage() {
             How to Use AccredAgent
           </h1>
           <p className="text-sm text-slate-500">
-            Everything you need to know about each page, coordinator workflow, and faculty WhatsApp commands in one place.
+            Simple guide to NAAC / NBA / NIRF criteria, every dashboard page, and faculty WhatsApp commands.
           </p>
         </div>
       </div>
@@ -198,6 +241,51 @@ export default function HowToUsePage() {
             </div>
           </div>
         ))}
+      </div>
+
+      {/* Simple NAAC / NBA / NIRF Criteria Explainer */}
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <Award className="h-4 w-4 text-brand-500" />
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              NAAC, NBA & NIRF — In Simple Terms
+            </h2>
+            <p className="text-xs text-slate-500">
+              Faculty only submit an activity once; AccredAgent maps it to the right criteria automatically.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {FRAMEWORK_GUIDE.map((fw) => (
+            <div
+              key={fw.badge}
+              className="rounded-xl border border-slate-200 bg-white p-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`rounded-md px-2 py-0.5 text-xs font-semibold ${fw.badgeClass}`}
+                >
+                  {fw.badge}
+                </span>
+                <span className="text-[11px] font-medium text-slate-500">
+                  {fw.scope}
+                </span>
+              </div>
+              <p className="mt-2.5 text-xs text-slate-600 leading-relaxed">
+                {fw.meaning}
+              </p>
+              <ul className="mt-2.5 space-y-1 border-t border-slate-100 pt-2.5">
+                {fw.examples.map((ex) => (
+                  <li key={ex} className="text-[11px] text-slate-700">
+                    {ex}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Page-by-Page Guide */}

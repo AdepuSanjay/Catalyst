@@ -4,38 +4,57 @@ import toast from 'react-hot-toast';
 import api from '../api/client';
 import { SkeletonTable } from '../components/SkeletonBlock';
 
+const FRAMEWORK_DESCRIPTIONS = {
+  NAAC: 'NAAC — College-wide institutional accreditation criteria.',
+  NBA: 'NBA — Department / B.Tech programme-level accreditation criteria.',
+  ALL: 'Showing both NAAC (college-wide) and NBA (programme-level) criteria.',
+};
+
+function getPlainTitle(row) {
+  if (row.label && row.label.trim()) return row.label.trim();
+  if (row.activityTypes && row.activityTypes.length > 0) {
+    return row.activityTypes.join(', ');
+  }
+  return row.code;
+}
+
+function getShortCode(framework, code) {
+  const clean = String(code || '').replace(/^Criterion\s+/i, '').trim();
+  return `${framework} ${clean}`;
+}
+
 function getCellStyle(cell) {
   if (!cell || !cell.applicable) {
     return {
-      bg: 'bg-slate-50 text-slate-300',
+      bg: 'bg-slate-50 text-slate-300 border-slate-100',
       label: '—',
-      title: 'Not applicable to this programme/unit',
+      title: 'Not applicable to this department/unit',
     };
   }
   if (cell.verified > 0) {
     return {
       bg: 'bg-emerald-50 text-emerald-800 border-emerald-200 font-semibold',
-      label: cell.total > cell.verified ? `${cell.verified}/${cell.total}` : `${cell.verified}`,
-      title: `${cell.verified} verified out of ${cell.total} total activities`,
+      label: `✓ ${cell.verified}`,
+      title: `${cell.verified} verified out of ${cell.total} submitted`,
     };
   }
   if (cell.total > 0) {
     return {
       bg: 'bg-amber-50 text-amber-800 border-amber-200 font-medium',
-      label: `0/${cell.total}`,
-      title: `0 verified (${cell.pending} pending, ${cell.missing} missing docs, ${cell.returned} returned)`,
+      label: `${cell.total} pending`,
+      title: `0 verified • ${cell.total} submitted (${cell.pending} awaiting review, ${cell.missing} missing docs, ${cell.returned} returned)`,
     };
   }
   return {
     bg: 'bg-rose-50 text-rose-700 border-rose-200 font-medium',
     label: '0',
-    title: 'Zero evidence submitted or verified',
+    title: 'No evidence submitted yet',
   };
 }
 
 export default function DepartmentStatusPage() {
   const [data, setData] = useState(null);
-  const [framework, setFramework] = useState('ALL');
+  const [framework, setFramework] = useState('NAAC');
   const [academicYear, setAcademicYear] = useState('ALL');
   const [onlyGaps, setOnlyGaps] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -69,31 +88,35 @@ export default function DepartmentStatusPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header & Filters */}
+      {/* Header & Clean Framework Tabs */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold text-slate-900">
-            Criterion Gap & Department Readiness Heatmap
+            Department Readiness & Criteria Gaps
           </h1>
           <p className="text-sm text-slate-500">
-            Live audit readiness across NAAC / NBA criteria and academic departments before accreditation review.
+            {FRAMEWORK_DESCRIPTIONS[framework]}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-medium">
-            {['ALL', 'NAAC', 'NBA'].map((fw) => (
+            {[
+              { id: 'NAAC', label: 'NAAC' },
+              { id: 'NBA', label: 'NBA' },
+              { id: 'ALL', label: 'All' },
+            ].map((fw) => (
               <button
-                key={fw}
+                key={fw.id}
                 type="button"
-                onClick={() => setFramework(fw)}
+                onClick={() => setFramework(fw.id)}
                 className={`rounded-md px-3 py-1.5 transition ${
-                  framework === fw
+                  framework === fw.id
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {fw}
+                {fw.label}
               </button>
             ))}
           </div>
@@ -103,7 +126,7 @@ export default function DepartmentStatusPage() {
             onChange={(e) => setAcademicYear(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 focus:border-brand-500 focus:outline-none"
           >
-            <option value="ALL">All Academic Years</option>
+            <option value="ALL">All Years</option>
             {(data?.academicYears || []).map((yr) => (
               <option key={yr} value={yr}>
                 AY {yr}
@@ -120,7 +143,7 @@ export default function DepartmentStatusPage() {
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
-            {onlyGaps ? 'Showing Zero-Evidence Gaps' : 'Zero-Evidence Gaps Only'}
+            {onlyGaps ? 'Showing Gaps Only' : 'Only Gaps'}
           </button>
         </div>
       </div>
@@ -133,7 +156,7 @@ export default function DepartmentStatusPage() {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <div className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                <span>Criteria Covered</span>
+                <span>Criteria Ready</span>
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
               </div>
               <p className="mt-2 text-2xl font-semibold text-slate-900">
@@ -144,13 +167,13 @@ export default function DepartmentStatusPage() {
                 </span>
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                {summary.criteriaCoveragePct}% with verified proof
+                {summary.criteriaCoveragePct}% have verified proof
               </p>
             </div>
 
             <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4">
               <div className="flex items-center justify-between text-xs font-medium text-rose-700">
-                <span>Zero-Evidence Gaps</span>
+                <span>Missing Proof</span>
                 <ShieldAlert className="h-4 w-4 text-rose-600" />
               </div>
               <p className="mt-2 text-2xl font-semibold text-rose-700">
@@ -174,7 +197,7 @@ export default function DepartmentStatusPage() {
                 </span>
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Across {data?.departments?.length || 0} departments/units
+                Across {data?.departments?.length || 0} departments
               </p>
             </div>
 
@@ -195,29 +218,33 @@ export default function DepartmentStatusPage() {
             </div>
           </div>
 
-          {/* Zero-Evidence Gap Alert Banner */}
+          {/* Plain-English Gap Alert Banner */}
           {data?.zeroGapCriteria?.length > 0 && (
             <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-rose-800">
                 <ShieldAlert className="h-4 w-4 shrink-0" />
                 <span>
-                  {data.zeroGapCriteria.length} Criteria Currently Have Zero Verified Evidence
+                  Needs Verified Proof ({data.zeroGapCriteria.length})
                 </span>
               </div>
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <p className="mt-0.5 text-xs text-rose-700/80">
+                These areas do not have any approved evidence yet.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
                 {data.zeroGapCriteria.map((g) => (
                   <span
                     key={g.key}
-                    title={`Mapped activities: ${g.activityTypes.join(', ')}`}
-                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-700"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
                   >
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-rose-500">
-                      {g.framework}
+                    <span className="font-semibold text-slate-900">
+                      {getPlainTitle(g)}
                     </span>
-                    <span>{g.code}</span>
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                      {getShortCode(g.framework, g.code)}
+                    </span>
                     {g.totalActivities > 0 && (
-                      <span className="text-[11px] text-amber-600">
-                        ({g.totalActivities} unverified)
+                      <span className="text-[11px] font-medium text-amber-700">
+                        • {g.totalActivities} waiting review
                       </span>
                     )}
                   </span>
@@ -226,15 +253,15 @@ export default function DepartmentStatusPage() {
             </div>
           )}
 
-          {/* Criterion × Department Heatmap */}
+          {/* Simple Activity / Criterion × Department Heatmap */}
           <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
             <div className="flex flex-col gap-2 border-b border-slate-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Criterion × Department Evidence Matrix
+                  Evidence Matrix by Department
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Cell numbers show verified count (or verified / total). Hover any cell for status breakdown.
+                  Shows approved proof per topic and department.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
@@ -244,11 +271,11 @@ export default function DepartmentStatusPage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-sm bg-amber-100 border border-amber-300" />
-                  Submitted (Unverified)
+                  Pending Review
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-sm bg-rose-100 border border-rose-300" />
-                  Zero Evidence Gap
+                  No Proof Yet
                 </span>
               </div>
             </div>
@@ -258,7 +285,7 @@ export default function DepartmentStatusPage() {
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
                   <tr>
                     <th className="sticky left-0 z-10 bg-slate-50 px-4 py-2.5 font-medium min-w-[210px]">
-                      Criterion
+                      Activity / Criterion
                     </th>
                     {(data?.departments || []).map((dept) => (
                       <th
@@ -281,36 +308,33 @@ export default function DepartmentStatusPage() {
                         className="px-4 py-8 text-center text-sm text-slate-500"
                       >
                         {onlyGaps
-                          ? 'No zero-evidence gaps found for the selected filter.'
-                          : 'No criteria configured yet. Add NAAC/NBA criteria under Checklists.'}
+                          ? 'Great! Every criterion has verified evidence.'
+                          : 'No criteria configured yet. Add them in Checklists.'}
                       </td>
                     </tr>
                   ) : (
                     visibleCriteria.map((row) => (
                       <tr key={row.key} className="hover:bg-slate-50/60">
                         <td className="sticky left-0 z-10 bg-white px-4 py-2.5 align-middle border-r border-slate-100">
-                          <div className="flex items-center gap-2">
+                          <div className="font-semibold text-slate-900 leading-snug">
+                            {getPlainTitle(row)}
+                          </div>
+                          <div className="mt-1 flex items-center gap-1.5">
                             <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
                                 row.framework === 'NAAC'
                                   ? 'bg-slate-900 text-white'
                                   : 'bg-brand-50 text-brand-700 border border-brand-200'
                               }`}
                             >
-                              {row.framework}
-                            </span>
-                            <span className="font-semibold text-slate-900">
-                              {row.code}
+                              {getShortCode(row.framework, row.code)}
                             </span>
                             {row.isZeroEvidenceGap && (
                               <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
-                                GAP
+                                Needs Proof
                               </span>
                             )}
                           </div>
-                          <p className="mt-0.5 truncate max-w-[200px] text-[11px] text-slate-500">
-                            {row.label || row.activityTypes.join(', ')}
-                          </p>
                         </td>
 
                         {(data?.departments || []).map((dept) => {
@@ -319,7 +343,7 @@ export default function DepartmentStatusPage() {
                             <td key={dept} className="px-1.5 py-2 text-center">
                               <div
                                 title={style.title}
-                                className={`mx-auto flex h-7 min-w-[38px] items-center justify-center rounded-md border px-1.5 text-[11px] ${style.bg}`}
+                                className={`mx-auto inline-flex h-7 min-w-[44px] items-center justify-center rounded-md border px-2 text-[11px] whitespace-nowrap ${style.bg}`}
                               >
                                 {style.label}
                               </div>
@@ -345,7 +369,7 @@ export default function DepartmentStatusPage() {
           <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
             <div className="border-b border-slate-200 px-4 py-3">
               <h2 className="text-sm font-semibold text-slate-900">
-                Department & Unit Readiness Breakdown
+                Department Readiness Summary
               </h2>
             </div>
             <table className="w-full text-left text-sm">
