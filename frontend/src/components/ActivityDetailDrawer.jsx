@@ -2,7 +2,13 @@ import React, { useEffect, useState } from 'react';
 import {
   X,
   FileText,
-  ExternalLink,
+  Eye,
+  Download,
+  ZoomIn,
+  ZoomOut,
+  RotateCw,
+  ChevronLeft,
+  ChevronRight,
   CheckCircle2,
   AlertCircle,
   Clock,
@@ -13,12 +19,30 @@ import api from '../api/client';
 import StatusBadge from './StatusBadge';
 import { useAuth } from '../context/AuthContext';
 
+function isImageFile(ev) {
+  if (!ev) return false;
+  if (ev.resourceType === 'image') return true;
+  if (ev.mimeType && ev.mimeType.startsWith('image/')) return true;
+  return /\.(png|jpe?g|webp|gif|bmp)$/i.test(ev.fileName || '');
+}
+
+function isPdfFile(ev) {
+  if (!ev) return false;
+  if (ev.mimeType && ev.mimeType.toLowerCase().includes('pdf')) return true;
+  return /\.pdf$/i.test(ev.fileName || '');
+}
+
 export default function ActivityDetailDrawer({ activityId, onClose, onUpdated }) {
   const { canReview } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // In-app file preview modal state
+  const [previewIndex, setPreviewIndex] = useState(null);
+  const [zoom, setZoom] = useState(1);
+  const [rotation, setRotation] = useState(0);
 
   const loadDetail = async () => {
     setLoading(true);
@@ -34,8 +58,50 @@ export default function ActivityDetailDrawer({ activityId, onClose, onUpdated })
   };
 
   useEffect(() => {
-    if (activityId) loadDetail();
+    if (activityId) {
+      setPreviewIndex(null);
+      loadDetail();
+    }
   }, [activityId]);
+
+  const viewableFiles = (data?.evidence || []).filter((ev) => Boolean(ev.signedUrl));
+  const activePreview =
+    previewIndex !== null && viewableFiles[previewIndex]
+      ? viewableFiles[previewIndex]
+      : null;
+
+  const openPreview = (evId) => {
+    const idx = viewableFiles.findIndex((item) => item._id === evId);
+    if (idx === -1) return;
+    setPreviewIndex(idx);
+    setZoom(1);
+    setRotation(0);
+  };
+
+  const closePreview = () => {
+    setPreviewIndex(null);
+    setZoom(1);
+    setRotation(0);
+  };
+
+  const stepPreview = (delta) => {
+    if (viewableFiles.length <= 1 || previewIndex === null) return;
+    const next = (previewIndex + delta + viewableFiles.length) % viewableFiles.length;
+    setPreviewIndex(next);
+    setZoom(1);
+    setRotation(0);
+  };
+
+  useEffect(() => {
+    if (!activePreview) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') closePreview();
+      if (e.key === 'ArrowRight') stepPreview(1);
+      if (e.key === 'ArrowLeft') stepPreview(-1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activePreview, previewIndex, viewableFiles.length]);
 
   const handleReview = async (action) => {
     if ((action === 'RETURN' || action === 'REJECT') && !comment.trim()) {
@@ -211,7 +277,7 @@ export default function ActivityDetailDrawer({ activityId, onClose, onUpdated })
                 </div>
               </div>
 
-              {/* Uploaded Files (Private Cloudinary Signed Links) */}
+              {/* Uploaded Files (In-App Preview Viewer) */}
               <div>
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
                   Uploaded Evidence Files ({data.evidence.length})
@@ -223,7 +289,7 @@ export default function ActivityDetailDrawer({ activityId, onClose, onUpdated })
                     {data.evidence.map((ev) => (
                       <div
                         key={ev._id}
-                        className="flex items-center justify-between px-4 py-3 text-sm"
+                        className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <FileText className="h-4 w-4 text-slate-400 shrink-0" />
@@ -238,14 +304,14 @@ export default function ActivityDetailDrawer({ activityId, onClose, onUpdated })
                           </div>
                         </div>
                         {ev.signedUrl ? (
-                          <a
-                            href={ev.signedUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
+                          <button
+                            type="button"
+                            onClick={() => openPreview(ev._id)}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
                           >
-                            View <ExternalLink className="h-3 w-3" />
-                          </a>
+                            <Eye className="h-3.5 w-3.5" />
+                            View
+                          </button>
                         ) : (
                           <span className="text-[11px] text-slate-400 shrink-0">
                             Seed sample
@@ -325,6 +391,141 @@ export default function ActivityDetailDrawer({ activityId, onClose, onUpdated })
           )}
         </div>
       </div>
+
+      {/* In-App File Preview Modal */}
+      {activePreview && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6">
+          <div
+            className="fixed inset-0 bg-slate-900/75"
+            onClick={closePreview}
+          />
+          <div className="relative z-10 flex h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
+            {/* Modal Header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-900 truncate">
+                  {activePreview.docType}
+                </p>
+                <p className="text-xs text-slate-500 truncate">
+                  {activePreview.fileName}
+                  {viewableFiles.length > 1
+                    ? ` • File ${previewIndex + 1} of ${viewableFiles.length}`
+                    : ''}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {isImageFile(activePreview) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                      title="Zoom out"
+                      className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
+                    >
+                      <ZoomOut className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
+                      title="Zoom in"
+                      className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
+                    >
+                      <ZoomIn className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRotation((r) => (r + 90) % 360)}
+                      title="Rotate 90°"
+                      className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
+                    >
+                      <RotateCw className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
+
+                <a
+                  href={activePreview.signedUrl}
+                  download={activePreview.fileName || 'evidence'}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download
+                </a>
+
+                <button
+                  type="button"
+                  onClick={closePreview}
+                  title="Close preview"
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="relative flex-1 overflow-auto bg-slate-100 flex items-center justify-center p-4">
+              {viewableFiles.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => stepPreview(-1)}
+                    title="Previous file"
+                    className="fixed left-5 top-1/2 -translate-y-1/2 z-20 rounded-full border border-slate-200 bg-white/95 p-2 text-slate-700 hover:bg-white sm:absolute sm:left-3"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepPreview(1)}
+                    title="Next file"
+                    className="fixed right-5 top-1/2 -translate-y-1/2 z-20 rounded-full border border-slate-200 bg-white/95 p-2 text-slate-700 hover:bg-white sm:absolute sm:right-3"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                </>
+              )}
+
+              {isImageFile(activePreview) ? (
+                <img
+                  src={activePreview.signedUrl}
+                  alt={activePreview.docType || activePreview.fileName}
+                  style={{
+                    transform: `scale(${zoom}) rotate(${rotation}deg)`,
+                    transition: 'transform 150ms ease',
+                  }}
+                  className="max-h-full max-w-full object-contain rounded-lg bg-white"
+                />
+              ) : isPdfFile(activePreview) ? (
+                <iframe
+                  src={activePreview.signedUrl}
+                  title={activePreview.fileName || 'PDF Evidence'}
+                  className="h-full w-full rounded-lg border border-slate-200 bg-white"
+                />
+              ) : (
+                <div className="rounded-xl border border-slate-200 bg-white p-6 text-center max-w-sm">
+                  <FileText className="mx-auto h-10 w-10 text-slate-400" />
+                  <p className="mt-3 text-sm font-semibold text-slate-900">
+                    {activePreview.fileName}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Inline preview is not supported for this file format.
+                  </p>
+                  <a
+                    href={activePreview.signedUrl}
+                    download={activePreview.fileName || 'evidence'}
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800"
+                  >
+                    <Download className="h-4 w-4" />
+                    Download File
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
